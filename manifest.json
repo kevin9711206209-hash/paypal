@@ -1,0 +1,16 @@
+{
+    "name": "PayPal Mobile App",
+    "short_name": "PayPal",
+    "start_url": "index.html",
+    "display": "fullscreen",
+    "orientation": "portrait",
+    "background_color": "#ffffff",
+    "theme_color": "#0070ba",
+    "icons": [
+        {
+            "src": "icon.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        }
+    ]
+}

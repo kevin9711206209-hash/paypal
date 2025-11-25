@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PayPal Mobile App</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PayPal">
+    <link rel="apple-touch-icon" sizes="192x192" href="icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="icon" sizes="192x192" href="icon.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        paypal: {
+                            blue: '#0070ba',
+                            lightBlue: '#009cde',
+                            yellow: '#ffc439',
+                            gray: '#f5f7fa',
+                            darkGray: '#2c3e50'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Helvetica Neue', 'Arial', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .app-shadow {
+                box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            }
+            .input-focus {
+                @apply focus:border-paypal-blue focus:ring-2 focus:ring-paypal-blue/20 outline-none;
+            }
+            .nav-item-active {
+                @apply text-paypal-blue border-b-2 border-paypal-blue;
+            }
+            .loader {
+                border-top-color: #0070ba;
+                animation: spinner 0.8s linear infinite;
+            }
+            @keyframes spinner {
+                0% { transform: rotate(0deg); }
+                100% { transform: rotate(360deg); }
+            }
+            /* 头像框样式 */
+            .avatar-frame {
+                border: 2px solid #0070ba;
+                border-radius: 50%;
+                overflow: hidden;
+                cursor: pointer;
+                transition: all 0.2s ease;
+            }
+            .avatar-frame:hover {
+                border-color: #009cde;
+                transform: scale(1.05);
+            }
+            .avatar-placeholder {
+                background-color: #f5f7fa;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 24px;
+                color: #0070ba;
+            }
+        }
+        input:focus, textarea:focus, select:focus {
+            border-color: #009cde;
+            background-color: #f9fbff;
+        }
+        button:active {
+            transform: scale(0.98);
+            opacity: 0.9;
+            transition: all 0.1s ease;
+        }
+        #transactionList > div:hover {
+            background-color: #f5f7fa;
+            border-radius: 8px;
+            transition: background-color 0.2s ease;
+        }
+        #currentBalance {
+            transition: all 0.3s ease;
+        }
+        /* 核心样式：页面全屏占满+仅交易区可滚动 */
+        html, body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden !important;
+            touch-action: none !important;
+            height: 100vh;
+        }
+        /* 主容器全屏布局 */
+        .app-container {
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        /* 主内容区：固定高度，仅交易记录容器可滚动 */
+        .main-content {
+            flex: 1;
+            overflow: hidden;
+            background-color: #f5f7fa;
+        }
+        /* 交易记录容器：独立滚动 */
+        .transaction-scroll-container {
+            max-height: 220px; /* 可根据需求调整滚动区域高度 */
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        /* 详情弹窗样式 */
+        .modal-backdrop {
+            background-color: rgba(0,0,0,0.5);
+            backdrop-filter: blur(2px);
+        }
+        .modal-content {
+            transform: translateY(20px);
+            transition: transform 0.3s ease;
+        }
+        .modal-active .modal-content {
+            transform: translateY(0);
+        }
+        /* 头像上传弹窗样式 */
+        .avatar-modal-content {
+            background-color: white;
+            border-radius: 12px;
+            padding: 20px;
+            max-width: 90%;
+            width: 300px;
+        }
+    </style>
+</head>
+<body class="bg-gray-200">
+    <div class="app-container">
+        <div id="loader" class="hidden fixed inset-0 bg-white/80 flex items-center justify-center z-50">
+            <div class="w-10 h-10 border-2 border-gray-200 rounded-full loader"></div>
+        </div>
+        
+        <!-- 主内容区：仅交易记录可滚动，其余区域固定 -->
+        <div class="main-content">
+            <!-- 账户信息区（固定不可滚动） -->
+            <div class="bg-white p-4 app-shadow">
+                <div class="flex justify-between items-center mb-3">
+                    <h1 class="text-lg font-bold">My PayPal</h1>
+                    <i class="fa fa-bell text-gray-500"></i>
+                </div>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500">Available Balance</p>
+                        <p id="currentBalance" class="text-xl font-bold">$3715764,258.72</p>
+                    </div>
+                    <!-- 实时上传头像框 -->
+                    <div class="avatar-frame w-12 h-12" id="avatarFrame">
+                        <div class="avatar-placeholder w-full h-full" id="avatarPlaceholder">
+                            <i class="fa fa-user"></i>
+                        </div>
+                        <img id="userAvatar" src="" alt="User Avatar" class="w-full h-full object-cover hidden">
+                        <input type="file" id="avatarUpload" accept="image/*" class="hidden">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 转账功能区（固定不可滚动） -->
+            <div class="p-4">
+                <div class="bg-white rounded-xl p-5 app-shadow">
+                    <h2 class="text-lg font-bold mb-4">Send Money</h2>
+                    <form id="recipientForm" class="space-y-4">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">Recipient</label>
+                            <input 
+                                type="text" 
+                                id="recipient" 
+                                placeholder="Email, phone or @username" 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm"
+                                required
+                            >
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">Transfer Type</label>
+                            <div class="flex space-x-2">
+                                <button 
+                                    type="button" 
+                                    id="personalType" 
+                                    class="flex-1 bg-paypal-blue text-white py-2 rounded-lg text-xs font-medium"
+                                >
+                                    Friends & Family
+                                </button>
+                                <button 
+                                    type="button" 
+                                    id="businessType" 
+                                    class="flex-1 border border-gray-300 py-2 rounded-lg text-xs font-medium"
+                                >
+                                    Goods & Services
+                                </button>
+                            </div>
+                        </div>
+                        <button 
+                            type="button" 
+                            id="toAmountBtn" 
+                            class="w-full bg-paypal-blue text-white py-3 rounded-lg font-medium hover:bg-paypal-lightBlue transition-colors"
+                        >
+                            Continue
+                        </button>
+                    </form>
+                    <form id="amountForm" class="space-y-4 hidden">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">Amount</label>
+                            <div class="flex border border-gray-300 rounded-lg overflow-hidden">
+                                <select id="currency" class="px-3 py-2 border-r border-gray-300 input-focus bg-white text-sm">
+                                    <option value="USD">USD</option>
+                                    <option value="EUR">EUR</option>
+                                    <option value="GBP">GBP</option>
+                                    <option value="MXN">MXN</option>
+                                </select>
+                                <input 
+                                    type="number" 
+                                    id="amount" 
+                                    placeholder="0.00" 
+                                    step="0.01" 
+                                    min="0.01" 
+                                    class="flex-1 px-3 py-2 input-focus text-sm"
+                                    required
+                                >
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1 flex justify-between">
+                                <span>Note</span>
+                                <span class="text-gray-400">(Optional)</span>
+                            </label>
+                            <textarea 
+                                id="note" 
+                                rows="2" 
+                                placeholder="Add a note for recipient" 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm"
+                            ></textarea>
+                        </div>
+                        <div class="bg-paypal-gray p-3 rounded-lg text-xs">
+                            <div class="flex justify-between mb-1">
+                                <span class="text-gray-500">PayPal Fee</span>
+                                <span id="feeDisplay">$0.00</span>
+                            </div>
+                            <div class="flex justify-between font-medium">
+                                <span>Total</span>
+                                <span id="totalDisplay">$0.00</span>
+                            </div>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button 
+                                type="button" 
+                                id="backBtn" 
+                                class="flex-1 border border-gray-300 py-2 rounded-lg text-sm font-medium"
+                            >
+                                Back
+                            </button>
+                            <button 
+                                type="button" 
+                                id="confirmBtn" 
+                                class="flex-1 bg-paypal-blue text-white py-2 rounded-lg text-sm font-medium hover:bg-paypal-lightBlue transition-colors"
+                            >
+                                Send Now
+                            </button>
+                        </div>
+                    </form>
+                    <div id="successPage" class="hidden text-center py-4">
+                        <div class="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                            <i class="fa fa-check text-xl text-green-500"></i>
+                        </div>
+                        <h3 class="text-lg font-bold mb-1">Transfer Completed</h3>
+                        <p class="text-xs text-gray-500 mb-4">Your transfer has been sent successfully</p>
+                        <div class="bg-paypal-gray p-3 rounded-lg text-left text-xs mb-4">
+                            <div class="flex justify-between mb-1"><span class="text-gray-500">Recipient</span><span id="successRecipient">-</span></div>
+                            <div class="flex justify-between mb-1"><span class="text-gray-500">Amount</span><span id="successAmount">-</span></div>
+                            <div class="flex justify-between"><span class="text-gray-500">Transaction ID</span><span id="successTrxId">-</span></div>
+                        </div>
+                        <button 
+                            type="button" 
+                            id="newTransferBtn" 
+                            class="w-full border border-paypal-blue text-paypal-blue py-2 rounded-lg text-sm font-medium"
+                        >
+                            Send Another Transfer
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 交易记录区（唯一可滚动区域） -->
+            <div class="p-4 pt-0">
+                <div class="bg-white rounded-xl p-5 app-shadow">
+                    <h2 class="text-lg font-bold mb-3">Recent Activity</h2>
+                    <!-- 独立滚动容器 -->
+                    <div class="transaction-scroll-container">
+                        <div id="transactionList" class="space-y-3 text-sm">
+                            <!-- 初始交易记录（带随机订单号数据） -->
+                            <div class="flex justify-between items-center pb-2 border-b border-gray-100 cursor-pointer" 
+                                 data-trxid="TRX-87263549" 
+                                 data-recipient="Anna Miller" 
+                                 data-amount="$28.50" 
+                                 data-type="Personal" 
+                                 data-date="Yesterday" 
+                                 data-note="Lunch at Downtown Café" 
+                                 data-fee="$0.00" 
+                                 data-total="$28.50" 
+                                 data-currency="USD">
+                                <div class="flex items-center">
+                                    <div class="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center mr-2">
+                                        <i class="fa fa-coffee text-red-500 text-xs"></i>
+                                    </div>
+                                    <div>
+                                        <p class="font-medium">Lunch with Anna</p>
+                                        <p class="text-xs text-gray-500">Yesterday</p>
+                                    </div>
+                                </div>
+                                <p class="text-red-500 font-medium">-$28.50</p>
+                            </div>
+                            <div class="flex justify-between items-center pb-2 border-b border-gray-100 cursor-pointer" 
+                                 data-trxid="TRX-19485726" 
+                                 data-recipient="Company XYZ" 
+                                 data-amount="$3,500.00" 
+                                 data-type="Salary" 
+                                 data-date="Nov 15" 
+                                 data-note="November Salary Payment" 
+                                 data-fee="$0.00" 
+                                 data-total="$3,500.00" 
+                                 data-currency="USD">
+                                <div class="flex items-center">
+                                    <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center mr-2">
+                                        <i class="fa fa-money text-green-500 text-xs"></i>
+                                    </div>
+                                    <div>
+                                        <p class="font-medium">Salary</p>
+                                        <p class="text-xs text-gray-500">Nov 15</p>
+                                    </div>
+                                </div>
+                                <p class="text-green-500 font-medium">+$3,500.00</p>
+                            </div>
+                            <div class="flex justify-between items-center pb-2 border-b border-gray-100 cursor-pointer" 
+                                 data-trxid="TRX-73294618" 
+                                 data-recipient="Online Store Ltd" 
+                                 data-amount="$89.99" 
+                                 data-type="Business" 
+                                 data-date="Nov 12" 
+                                 data-note="Electronics Purchase" 
+                                 data-fee="$3.71" 
+                                 data-total="$93.70" 
+                                 data-currency="USD">
+                                <div class="flex items-center">
+                                    <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-2">
+                                        <i class="fa fa-shopping-bag text-blue-500 text-xs"></i>
+                                    </div>
+                                    <div>
+                                        <p class="font-medium">Online Shopping</p>
+                                        <p class="text-xs text-gray-500">Nov 12</p>
+                                    </div>
+                                </div>
+                                <p class="text-red-500 font-medium">-$89.99</p>
+                            </div>
+                            <div class="flex justify-between items-center pb-2 border-b border-gray-100 cursor-pointer" 
+                                 data-trxid="TRX-45128976" 
+                                 data-recipient="Mike Wilson" 
+                                 data-amount="$150.00" 
+                                 data-type="Personal" 
+                                 data-date="Nov 10" 
+                                 data-note="Gift for Birthday" 
+                                 data-fee="$0.00" 
+                                 data-total="$150.00" 
+                                 data-currency="USD">
+                                <div class="flex items-center">
+                                    <div class="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center mr-2">
+                                        <i class="fa fa-gift text-red-500 text-xs"></i>
+                                    </div>
+                                    <div>
+                                        <p class="font-medium">Birthday Gift</p>
+                                        <p class="text-xs text-gray-500">Nov 10</p>
+                                    </div>
+                                </div>
+                                <p class="text-red-500 font-medium">-$150.00</p>
+                            </div>
+                            <div class="flex justify-between items-center cursor-pointer" 
+                                 data-trxid="TRX-98762345" 
+                                 data-recipient="Freelance Project" 
+                                 data-amount="$2,800.00" 
+                                 data-type="Business" 
+                                 data-date="Nov 5" 
+                                 data-note="Web Design Service" 
+                                 data-fee="$109.50" 
+                                 data-total="$2,909.50" 
+                                 data-currency="USD">
+                                <div class="flex items-center">
+                                    <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center mr-2">
+                                        <i class="fa fa-briefcase text-green-500 text-xs"></i>
+                                    </div>
+                                    <div>
+                                        <p class="font-medium">Freelance Income</p>
+                                        <p class="text-xs text-gray-500">Nov 5</p>
+                                    </div>
+                                </div>
+                                <p class="text-green-500 font-medium">+$2,800.00</p>
+                            </div>
+                            <div id="emptyTransaction" class="hidden text-center py-6 text-xs text-gray-500">
+                                <i class="fa fa-history mb-2"></i>
+                                <p>No recent transactions</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部导航栏（固定不可滚动） -->
+        <footer class="h-16 bg-white border-t border-gray-200 flex items-center justify-around">
+            <button class="flex flex-col items-center justify-center nav-item-active">
+                <i class="fa fa-home text-lg"></i>
+                <span class="text-xs mt-1">Home</span>
+            </button>
+            <button class="flex flex-col items-center justify-center text-gray-500">
+                <i class="fa fa-exchange text-lg"></i>
+                <span class="text-xs mt-1">Send</span>
+            </button>
+            <button class="flex flex-col items-center justify-center text-gray-500">
+                <i class="fa fa-credit-card text-lg"></i>
+                <span class="text-xs mt-1">Cards</span>
+            </button>
+            <button class="flex flex-col items-center justify-center text-gray-500">
+                <i class="fa fa-user text-lg"></i>
+                <span class="text-xs mt-1">Profile</span>
+            </button>
+        </footer>
+
+        <!-- 转账详情弹窗（默认隐藏） -->
+        <div id="transactionDetailModal" class="fixed inset-0 z-40 hidden modal-active">
+            <div class="modal-backdrop absolute inset-0" id="modalBackdrop"></div>
+            <div class="modal-content absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl p-5 max-h-[70vh] overflow-y-auto">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-bold">Transaction Details</h3>
+                    <button id="closeModalBtn" class="text-gray-500">
+                        <i class="fa fa-times text-lg"></i>
+                    </button>
+                </div>
+                <div class="space-y-3 text-sm">
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Transaction ID</span>
+                        <span id="detailTrxId" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Recipient</span>
+                        <span id="detailRecipient" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Transfer Type</span>
+                        <span id="detailType" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Amount</span>
+                        <span id="detailAmount" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Currency</span>
+                        <span id="detailCurrency" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">PayPal Fee</span>
+                        <span id="detailFee" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Total Amount</span>
+                        <span id="detailTotal" class="font-medium"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-500">Date & Time</span>
+                        <span id="detailDate" class="font-medium"></span>
+                    </div>
+                    <div>
+                        <span class="text-gray-500 block mb-1">Note</span>
+                        <span id="detailNote" class="font-medium block bg-paypal-gray p-2 rounded-lg"></span>
+                    </div>
+                    <button id="closeDetailBtn" class="w-full bg-paypal-blue text-white py-2 rounded-lg text-sm font-medium mt-4">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 头像上传弹窗（默认隐藏） -->
+        <div id="avatarModal" class="fixed inset-0 z-50 hidden flex items-center justify-center">
+            <div class="modal-backdrop absolute inset-0" id="avatarModalBackdrop"></div>
+            <div class="avatar-modal-content relative z-10">
+                <h3 class="text-lg font-bold text-center mb-4">Change Avatar</h3>
+                <div class="space-y-3">
+                    <button type="button" id="takePhotoBtn" class="w-full py-2 border border-gray-300 rounded-lg text-sm font-medium flex items-center justify-center">
+                        <i class="fa fa-camera mr-2 text-gray-500"></i> Take Photo
+                    </button>
+                    <button type="button" id="choosePhotoBtn" class="w-full py-2 border border-gray-300 rounded-lg text-sm font-medium flex items-center justify-center">
+                        <i class="fa fa-image mr-2 text-gray-500"></i> Choose from Gallery
+                    </button>
+                    <button type="button" id="removeAvatarBtn" class="w-full py-2 bg-red-50 text-red-500 rounded-lg text-sm font-medium">
+                        Remove Avatar
+                    </button>
+                    <button type="button" id="cancelAvatarBtn" class="w-full py-2 border border-gray-300 rounded-lg text-sm font-medium">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const recipientForm = document.getElementById('recipientForm');
+        const amountForm = document.getElementById('amountForm');
+        const successPage = document.getElementById('successPage');
+        const toAmountBtn = document.getElementById('toAmountBtn');
+        const backBtn = document.getElementById('backBtn');
+        const confirmBtn = document.getElementById('confirmBtn');
+        const newTransferBtn = document.getElementById('newTransferBtn');
+        const personalType = document.getElementById('personalType');
+        const businessType = document.getElementById('businessType');
+        const amountInput = document.getElementById('amount');
+        const feeDisplay = document.getElementById('feeDisplay');
+        const totalDisplay = document.getElementById('totalDisplay');
+        const recipientInput = document.getElementById('recipient');
+        const currencySelect = document.getElementById('currency');
+        const currentBalanceEl = document.getElementById('currentBalance');
+        const transactionListEl = document.getElementById('transactionList');
+        const noteInput = document.getElementById('note');
+        const emptyTransactionEl = document.getElementById('emptyTransaction');
+        const loader = document.getElementById('loader');
+        // 详情弹窗元素
+        const detailModal = document.getElementById('transactionDetailModal');
+        const modalBackdrop = document.getElementById('modalBackdrop');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const closeDetailBtn = document.getElementById('closeDetailBtn');
+        const detailTrxId = document.getElementById('detailTrxId');
+        const detailRecipient = document.getElementById('detailRecipient');
+        const detailType = document.getElementById('detailType');
+        const detailAmount = document.getElementById('detailAmount');
+        const detailCurrency = document.getElementById('detailCurrency');
+        const detailFee = document.getElementById('detailFee');
+        const detailTotal = document.getElementById('detailTotal');
+        const detailDate = document.getElementById('detailDate');
+        const detailNote = document.getElementById('detailNote');
+        // 头像相关元素
+        const avatarFrame = document.getElementById('avatarFrame');
+        const avatarPlaceholder = document.getElementById('avatarPlaceholder');
+        const userAvatar = document.getElementById('userAvatar');
+        const avatarUpload = document.getElementById('avatarUpload');
+        const avatarModal = document.getElementById('avatarModal');
+        const avatarModalBackdrop = document.getElementById('avatarModalBackdrop');
+        const takePhotoBtn = document.getElementById('takePhotoBtn');
+        const choosePhotoBtn = document.getElementById('choosePhotoBtn');
+        const removeAvatarBtn = document.getElementById('removeAvatarBtn');
+        const cancelAvatarBtn = document.getElementById('cancelAvatarBtn');
+
+        // 初始化余额（从DOM读取初始值）
+        let currentBalance = parseFloat(currentBalanceEl.textContent.replace('$', '').replace(',', ''));
+        checkEmptyTransaction();
+
+        // 生成随机订单号（格式：TRX-8位数字，确保唯一性）
+        function generateRandomTrxId() {
+            const randomNum = Math.floor(Math.random() * 100000000); // 0-99999999
+            return `TRX-${randomNum.toString().padStart(8, '0')}`;
+        }
+
+        // 转账类型切换
+        personalType.addEventListener('click', () => {
+            personalType.classList.add('bg-paypal-blue', 'text-white');
+            personalType.classList.remove('border', 'border-gray-300');
+            businessType.classList.add('border', 'border-gray-300');
+            businessType.classList.remove('bg-paypal-blue', 'text-white');
+            calculateFee();
+        });
+        businessType.addEventListener('click', () => {
+            businessType.classList.add('bg-paypal-blue', 'text-white');
+            businessType.classList.remove('border', 'border-gray-300');
+            personalType.classList.add('border', 'border-gray-300');
+            personalType.classList.remove('bg-paypal-blue', 'text-white');
+            calculateFee();
+        });
+
+        // 费用计算
+        function calculateFee() {
+            const amount = parseFloat(amountInput.value) || 0;
+            const isBusiness = businessType.classList.contains('bg-paypal-blue');
+            let fee = 0;
+            if (isBusiness) {
+                fee = (amount * 0.039) + 0.3;
+            }
+            const total = amount + fee;
+            const currency = currencySelect.value;
+            const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$';
+            feeDisplay.textContent = `${symbol}${fee.toFixed(2)}`;
+            totalDisplay.textContent = `${symbol}${total.toFixed(2)}`;
+        }
+
+        // 金额和货币变化时重新计算费用
+        amountInput.addEventListener('input', calculateFee);
+        currencySelect.addEventListener('change', calculateFee);
+
+        // 跳转到金额页面
+        toAmountBtn.addEventListener('click', () => {
+            if (!recipientInput.value.trim()) {
+                alert('Please enter recipient information');
+                return;
+            }
+            showLoader();
+            setTimeout(() => {
+                recipientForm.classList.add('hidden');
+                amountForm.classList.remove('hidden');
+                hideLoader();
+            }, 500);
+        });
+
+        // 返回收款方页面
+        backBtn.addEventListener('click', () => {
+            showLoader();
+            setTimeout(() => {
+                amountForm.classList.add('hidden');
+                recipientForm.classList.remove('hidden');
+                hideLoader();
+            }, 300);
+        });
+
+        // 确认转账（新增随机订单号和详情数据存储）
+        confirmBtn.addEventListener('click', () => {
+            const amount = parseFloat(amountInput.value) || 0;
+            if (amount < 0.01) {
+                alert('Please enter a valid amount');
+                return;
+            }
+            showLoader();
+            const recipient = recipientInput.value;
+            const currency = currencySelect.value;
+            const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '$';
+            const formattedAmount = `${symbol}${amount.toFixed(2)}`;
+            const trxId = generateRandomTrxId(); // 生成随机订单号
+            const note = noteInput.value.trim() || 'Send Money';
+            const isBusiness = businessType.classList.contains('bg-paypal-blue');
+            const transferType = isBusiness ? 'Business' : 'Personal';
+            const fee = isBusiness ? (amount * 0.039) + 0.3 : 0;
+            const totalDeduction = amount + fee;
+            const formattedFee = `${symbol}${fee.toFixed(2)}`;
+            const formattedTotal = `${symbol}${totalDeduction.toFixed(2)}`;
+            const currentDateTime = new Date().toLocaleString(); // 获取当前日期时间
+
+            setTimeout(() => {
+                // 实时更新余额
+                currentBalance -= totalDeduction;
+                currentBalanceEl.textContent = `${symbol}${currentBalance.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,')}`;
+                
+                // 新增交易记录（带详情数据属性）
+                const transactionColor = isBusiness ? 'bg-blue-100' : 'bg-red-100';
+                const transactionIcon = isBusiness ? 'fa-shopping-bag text-blue-500' : 'fa-paper-plane text-red-500';
+                const newTransaction = document.createElement('div');
+                newTransaction.className = 'flex justify-between items-center pb-2 border-b border-gray-100 cursor-pointer';
+                // 存储详情数据到元素属性
+                newTransaction.setAttribute('data-trxid', trxId);
+                newTransaction.setAttribute('data-recipient', recipient);
+                newTransaction.setAttribute('data-amount', formattedAmount);
+                newTransaction.setAttribute('data-type', transferType);
+                newTransaction.setAttribute('data-date', currentDateTime);
+                newTransaction.setAttribute('data-note', note);
+                newTransaction.setAttribute('data-fee', formattedFee);
+                newTransaction.setAttribute('data-total', formattedTotal);
+                newTransaction.setAttribute('data-currency', currency);
+                
+                newTransaction.innerHTML = `
+                    <div class="flex items-center">
+                        <div class="w-8 h-8 ${transactionColor} rounded-full flex items-center justify-center mr-2">
+                            <i class="fa ${transactionIcon} text-xs"></i>
+                        </div>
+                        <div>
+                            <p class="font-medium">${note}</p>
+                            <p class="text-xs text-gray-500">${currentDateTime}</p>
+                        </div>
+                    </div>
+                    <p class="text-red-500 font-medium">-${formattedAmount}</p>
+                `;
+                transactionListEl.insertBefore(newTransaction, transactionListEl.firstChild);
+                emptyTransactionEl.classList.add('hidden');
+
+                // 绑定详情点击事件
+                bindTransactionClick(newTransaction);
+
+                // 填充成功页面数据
+                document.getElementById('successRecipient').textContent = recipient;
+                document.getElementById('successAmount').textContent = formattedAmount;
+                document.getElementById('successTrxId').textContent = trxId;
+
+                // 切换页面
+                amountForm.classList.add('hidden');
+                successPage.classList.remove('hidden');
+                hideLoader();
+            }, 1000);
+        });
+
+        // 发起新转账
+        newTransferBtn.addEventListener('click', () => {
+            showLoader();
+            setTimeout(() => {
+                successPage.classList.add('hidden');
+                recipientForm.classList.remove('hidden');
+                // 重置表单
+                recipientForm.reset();
+                amountInput.value = '';
+                noteInput.value = '';
+                calculateFee();
+                hideLoader();
+            }, 500);
+        });
+
+        // 显示/隐藏加载动画
+        function showLoader() {
+            loader.classList.remove('hidden');
+        }
+        function hideLoader() {
+            loader.classList.add('hidden');
+        }
+
+        // 检查无交易记录状态
+        function checkEmptyTransaction() {
+            const actualTransactions = Array.from(transactionListEl.children).filter(
+                child => child.id !== 'emptyTransaction'
+            );
+            if (actualTransactions.length === 0) {
+                emptyTransactionEl.classList.remove('hidden');
+            } else {
+                emptyTransactionEl.classList.add('hidden');
+                // 为初始交易记录绑定点击事件
+                actualTransactions.forEach(transaction => bindTransactionClick(transaction));
+            }
+        }
+
+        // 绑定交易记录点击查看详情事件
+        function bindTransactionClick(transactionEl) {
+            transactionEl.addEventListener('click', () => {
+                // 从元素属性读取详情数据
+                detailTrxId.textContent = transactionEl.getAttribute('data-trxid');
+                detailRecipient.textContent = transactionEl.getAttribute('data-recipient');
+                detailType.textContent = transactionEl.getAttribute('data-type');
+                detailAmount.textContent = transactionEl.getAttribute('data-amount');
+                detailCurrency.textContent = transactionEl.getAttribute('data-currency');
+                detailFee.textContent = transactionEl.getAttribute('data-fee');
+                detailTotal.textContent = transactionEl.getAttribute('data-total');
+                detailDate.textContent = transactionEl.getAttribute('data-date');
+                detailNote.textContent = transactionEl.getAttribute('data-note') || 'No note provided';
+                // 显示弹窗
+                detailModal.classList.remove('hidden');
+            });
+        }
+
+        // 关闭详情弹窗
+        function closeModal() {
+            detailModal.classList.add('hidden');
+        }
+        closeModalBtn.addEventListener('click', closeModal);
+        closeDetailBtn.addEventListener('click', closeModal);
+        modalBackdrop.addEventListener('click', closeModal);
+
+        // 头像实时上传功能
+        // 打开头像操作弹窗
+        avatarFrame.addEventListener('click', () => {
+            avatarModal.classList.remove('hidden');
+        });
+
+        // 关闭头像弹窗
+        function closeAvatarModal() {
+            avatarModal.classList.add('hidden');
+        }
+        avatarModalBackdrop.addEventListener('click', closeAvatarModal);
+        cancelAvatarBtn.addEventListener('click', closeAvatarModal);
+
+        // 拍照上传（调用设备相机）
+        takePhotoBtn.addEventListener('click', () => {
+            avatarUpload.setAttribute('capture', 'camera');
+            avatarUpload.click();
+            closeAvatarModal();
+        });
+
+        // 从相册选择
+        choosePhotoBtn.addEventListener('click', () => {
+            avatarUpload.removeAttribute('capture');
+            avatarUpload.click();
+            closeAvatarModal();
+        });
+
+        // 移除头像
+        removeAvatarBtn.addEventListener('click', () => {
+            userAvatar.classList.add('hidden');
+            avatarPlaceholder.classList.remove('hidden');
+            userAvatar.src = '';
+            closeAvatarModal();
+        });
+
+        // 实时预览上传的头像
+        avatarUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    userAvatar.src = event.target.result;
+                    userAvatar.classList.remove('hidden');
+                    avatarPlaceholder.classList.add('hidden');
+                };
+                reader.readAsDataURL(file); // 实时读取图片并预览
+            }
+        });
+    </script>
+</body>
+</html>
